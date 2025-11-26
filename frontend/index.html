@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EnviroHealth Advisor</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+    />
+    <style>
+      body {
+        font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      .card {
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+      }
+    </style>
+  </head>
+  <body class="bg-gray-100">
+    <div id="root"></div>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script type="text/babel">
+      const { useEffect, useState } = React;
+
+      const fetchTranslations = async () => {
+        const response = await fetch('i18n.json');
+        if (!response.ok) throw new Error('Unable to load translations');
+        return response.json();
+      };
+
+      const diseaseOptions = (translations, lang) => translations?.[lang]?.disease_options || [];
+
+      const Input = ({ label, type = 'text', value, onChange, placeholder }) => (
+        <label className="block mb-3">
+          <span className="text-sm font-medium text-gray-700">{label}</span>
+          <input
+            type={type}
+            value={value ?? ''}
+            placeholder={placeholder || ''}
+            onChange={(e) => onChange(e.target.value)}
+            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-green-500 focus:ring focus:ring-green-200 focus:ring-opacity-50"
+          />
+        </label>
+      );
+
+      const Select = ({ label, value, onChange, options }) => (
+        <label className="block mb-3">
+          <span className="text-sm font-medium text-gray-700">{label}</span>
+          <select
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-green-500 focus:ring focus:ring-green-200 focus:ring-opacity-50"
+          >
+            <option value="">--</option>
+            {options.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+
+      const TagList = ({ title, items, onRemove }) => (
+        <div className="mb-4">
+          <p className="text-xs uppercase tracking-wide text-gray-500">{title}</p>
+          <div className="flex flex-wrap gap-2 mt-1">
+            {items.map((item, idx) => (
+              <span
+                key={`${item}-${idx}`}
+                className="inline-flex items-center px-3 py-1 rounded-full bg-green-100 text-green-800 text-xs"
+              >
+                {item}
+                <button
+                  onClick={() => onRemove(idx)}
+                  className="ml-2 text-green-700 hover:text-green-900"
+                  aria-label="remove"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      );
+
+      const ResultCard = ({ title, content }) => (
+        <div className="p-4 bg-white rounded-lg shadow-sm border border-gray-100">
+          <h4 className="text-sm font-semibold text-gray-700 mb-2">{title}</h4>
+          <p className="text-gray-800 leading-relaxed text-sm whitespace-pre-wrap">{content}</p>
+        </div>
+      );
+
+      function App() {
+        const [translations, setTranslations] = useState(null);
+        const [language, setLanguage] = useState('fr');
+        const [loading, setLoading] = useState(false);
+        const [error, setError] = useState('');
+        const [result, setResult] = useState(null);
+
+        const [form, setForm] = useState({
+          name: '',
+          age: 35,
+          sex: '',
+          weight_kg: '',
+          height_cm: '',
+          diseases: [],
+          symptoms: [],
+          activity_level: '',
+          locationMode: 'city',
+          location: { lat: '', lon: '', city: '', district: '' },
+          newDisease: '',
+          newSymptom: '',
+        });
+
+        useEffect(() => {
+          fetchTranslations()
+            .then(setTranslations)
+            .catch(() => setError('Unable to load translations'));
+        }, []);
+
+        const t = (key) => translations?.[language]?.[key] || key;
+
+        const updateForm = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
+
+        const handleAddItem = (field, value) => {
+          if (!value) return;
+          updateForm(field, [...form[field], value]);
+          updateForm(`new${field.charAt(0).toUpperCase() + field.slice(1)}`, '');
+        };
+
+        const handleRemoveItem = (field, index) => {
+          const updated = [...form[field]];
+          updated.splice(index, 1);
+          updateForm(field, updated);
+        };
+
+        const detectLocation = () => {
+          if (!navigator.geolocation) {
+            setError('Geolocation not supported');
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              updateForm('location', {
+                ...form.location,
+                lat: pos.coords.latitude.toFixed(4),
+                lon: pos.coords.longitude.toFixed(4),
+              });
+              updateForm('locationMode', 'coords');
+              setError('');
+            },
+            () => setError('Unable to access GPS'),
+          );
+        };
+
+        const handleSubmit = async (e) => {
+          e.preventDefault();
+          setLoading(true);
+          setError('');
+          setResult(null);
+
+          const payload = {
+            name: form.name || undefined,
+            age: Number(form.age),
+            sex: form.sex || undefined,
+            weight_kg: form.weight_kg ? Number(form.weight_kg) : undefined,
+            height_cm: form.height_cm ? Number(form.height_cm) : undefined,
+            diseases: form.diseases,
+            symptoms: form.symptoms,
+            activity_level: form.activity_level || undefined,
+            location: {
+              lat: form.location.lat ? Number(form.location.lat) : undefined,
+              lon: form.location.lon ? Number(form.location.lon) : undefined,
+              city: form.location.city || undefined,
+              district: form.location.district || undefined,
+            },
+            language,
+          };
+
+          try {
+            const response = await fetch('/api/recommend', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+
+            if (!response.ok) {
+              const detail = await response.json().catch(() => ({}));
+              throw new Error(detail.detail || t('error'));
+            }
+
+            const data = await response.json();
+            setResult(data);
+          } catch (err) {
+            setError(err.message);
+          } finally {
+            setLoading(false);
+          }
+        };
+
+        if (!translations) {
+          return (
+            <div className="min-h-screen flex items-center justify-center">
+              <p className="text-gray-600">Loading...</p>
+            </div>
+          );
+        }
+
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-blue-50 pb-10">
+            <header className="max-w-5xl mx-auto px-4 pt-10 flex justify-between items-center">
+              <div>
+                <h1 className="text-3xl font-bold text-gray-900">{t('title')}</h1>
+                <p className="text-gray-600 mt-1">{t('subtitle')}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {['fr', 'en', 'ar'].map((lang) => (
+                  <button
+                    key={lang}
+                    onClick={() => setLanguage(lang)}
+                    className={`px-3 py-2 rounded-md border text-sm font-semibold transition ${
+                      language === lang
+                        ? 'bg-green-600 text-white border-green-700'
+                        : 'bg-white text-gray-700 border-gray-200'
+                    }`}
+                  >
+                    {lang.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </header>
+
+            <main className="max-w-5xl mx-auto px-4 mt-6 grid lg:grid-cols-5 gap-6">
+              <section className="lg:col-span-3">
+                <div className="bg-white card rounded-xl p-6">
+                  <form onSubmit={handleSubmit}>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <Input label={t('name')} value={form.name} onChange={(v) => updateForm('name', v)} />
+                      <Input label={t('age')} type="number" value={form.age} onChange={(v) => updateForm('age', v)} />
+                      <Select
+                        label={t('sex')}
+                        value={form.sex}
+                        onChange={(v) => updateForm('sex', v)}
+                        options={[t('male'), t('female'), t('other')]}
+                      />
+                      <Input
+                        label={t('weight')}
+                        type="number"
+                        value={form.weight_kg}
+                        onChange={(v) => updateForm('weight_kg', v)}
+                      />
+                      <Input
+                        label={t('height')}
+                        type="number"
+                        value={form.height_cm}
+                        onChange={(v) => updateForm('height_cm', v)}
+                      />
+                      <Input
+                        label={t('activity')}
+                        value={form.activity_level}
+                        onChange={(v) => updateForm('activity_level', v)}
+                        placeholder="e.g. light walk, gym"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                      <div>
+                        <Select
+                          label={t('disease')}
+                          value={form.newDisease}
+                          onChange={(v) => updateForm('newDisease', v)}
+                          options={diseaseOptions(translations, language)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddItem('diseases', form.newDisease)}
+                          className="mt-2 px-4 py-2 bg-green-600 text-white rounded-md text-sm"
+                        >
+                          + {t('disease')}
+                        </button>
+                        <TagList
+                          title={t('diseases')}
+                          items={form.diseases}
+                          onRemove={(idx) => handleRemoveItem('diseases', idx)}
+                        />
+                      </div>
+                      <div>
+                        <Input
+                          label={t('symptoms')}
+                          value={form.newSymptom}
+                          onChange={(v) => updateForm('newSymptom', v)}
+                          placeholder="..."
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddItem('symptoms', form.newSymptom)}
+                          className="mt-2 px-4 py-2 bg-blue-600 text-white rounded-md text-sm"
+                        >
+                          + {t('symptoms')}
+                        </button>
+                        <TagList
+                          title={t('current_symptoms')}
+                          items={form.symptoms}
+                          onRemove={(idx) => handleRemoveItem('symptoms', idx)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="p-4 rounded-lg border bg-gray-50">
+                        <p className="font-semibold text-gray-800">{t('location_auto')}</p>
+                        <p className="text-sm text-gray-600">GPS</p>
+                        <button
+                          type="button"
+                          onClick={detectLocation}
+                          className="mt-3 px-4 py-2 bg-gray-900 text-white rounded-md text-sm"
+                        >
+                          {t('use_location')}
+                        </button>
+                      </div>
+                      <div className="p-4 rounded-lg border bg-gray-50">
+                        <p className="font-semibold text-gray-800">{t('location_city')}</p>
+                        <Input
+                          label={t('city')}
+                          value={form.location.city}
+                          onChange={(v) => updateForm('location', { ...form.location, city: v })}
+                        />
+                        <Input
+                          label={t('district')}
+                          value={form.location.district}
+                          onChange={(v) => updateForm('location', { ...form.location, district: v })}
+                        />
+                      </div>
+                      <div className="p-4 rounded-lg border bg-gray-50">
+                        <p className="font-semibold text-gray-800">{t('location_coords')}</p>
+                        <Input
+                          label={t('lat')}
+                          value={form.location.lat}
+                          onChange={(v) => updateForm('location', { ...form.location, lat: v })}
+                        />
+                        <Input
+                          label={t('lon')}
+                          value={form.location.lon}
+                          onChange={(v) => updateForm('location', { ...form.location, lon: v })}
+                        />
+                      </div>
+                    </div>
+
+                    {error && (
+                      <div className="mt-4 p-3 rounded bg-red-100 text-red-800 text-sm">{error}</div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="mt-6 w-full inline-flex justify-center items-center px-4 py-3 bg-green-600 text-white rounded-md text-lg font-semibold shadow hover:bg-green-700 transition"
+                    >
+                      {loading ? t('loading') : t('recommend')}
+                    </button>
+                  </form>
+                </div>
+              </section>
+
+              <section className="lg:col-span-2">
+                <div className="bg-white card rounded-xl p-6 space-y-4">
+                  <h3 className="text-xl font-semibold text-gray-900">{t('recommend')}</h3>
+                  {loading && <p className="text-gray-600">{t('loading')}</p>}
+                  {!loading && result && (
+                    <div className="space-y-3">
+                      <ResultCard title={t('result_short')} content={result.short_term} />
+                      <ResultCard title={t('result_today')} content={result.today} />
+                      <ResultCard title={t('result_general')} content={result.general} />
+                      <div className="p-3 bg-gray-50 rounded-lg text-sm text-gray-600">
+                        <p className="font-semibold text-gray-700 mb-1">Environmental snapshot</p>
+                        <pre className="whitespace-pre-wrap text-xs">
+{JSON.stringify({ weather: result.weather, air_quality: result.air_quality }, null, 2)}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                  {!loading && !result && (
+                    <p className="text-gray-500 text-sm">
+                      Submit the form to receive tailored recommendations for the next 2 hours, the day, and general tips.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </main>
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
